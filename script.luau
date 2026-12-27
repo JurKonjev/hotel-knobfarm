@@ -54,13 +54,15 @@ while true do
 	local door = room:WaitForChild("Door")
 	task.wait(0.25)
 
-	-- At Door 50 (Library), Room 51 is already pre-generated behind it:
-	-- jump straight to Room 51's door so the Library despawns behind you
+	-- When Door 50 opens (spawning Room 52), jump straight to Room 51's door
 	if count == 50 then
+		workspace.CurrentRooms:WaitForChild("52")
+		task.wait(0.2)
+
 		local room51 = workspace.CurrentRooms:WaitForChild("51")
 		local door51 = room51:WaitForChild("Door")
 		teleportTo(door51)
-		task.wait(0.2)
+		task.wait(0.15)
 
 		local door51Prompt = door51:FindFirstChildWhichIsA("ProximityPrompt", true)
 		if door51Prompt then
@@ -68,7 +70,6 @@ while true do
 		end
 
 		count = 51
-		-- Wait until Room 53 spawns (which means Door 51 opened)
 		workspace.CurrentRooms:WaitForChild("53")
 		continue
 	end
