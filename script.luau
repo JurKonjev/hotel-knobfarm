@@ -1,14 +1,15 @@
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 
--- Start from the lowest existing room in CurrentRooms (works even if started mid-run)
-local count = 0
+-- Find the lowest room currently in CurrentRooms (starts at 0 in Reception)
+local count = math.huge
 for _, room in ipairs(workspace.CurrentRooms:GetChildren()) do
 	local num = tonumber(room.Name)
-	if num and (count == 0 or num < count) then
+	if num and num < count then
 		count = num
 	end
 end
+if count == math.huge then count = 0 end
 
 local function getCharacterParts()
 	local character = player.Character or player.CharacterAdded:Wait()
@@ -17,13 +18,40 @@ local function getCharacterParts()
 	return character, humanoid, rootPart
 end
 
+local function getSafeTargetPosition(targetInstance)
+	if not targetInstance then return nil end
+
+	-- If a ProximityPrompt is passed, its parent BasePart is guaranteed to be at the exact interaction spot
+	if targetInstance:IsA("ProximityPrompt") then
+		targetInstance = targetInstance.Parent
+	end
+
+	if targetInstance:IsA("BasePart") then
+		return targetInstance.Position
+	elseif targetInstance:IsA("Model") then
+		-- Prefer a prompt's parent part, then physical Door/Hitbox parts, then GetPivot()
+		local prompt = targetInstance:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt and prompt.Parent and prompt.Parent:IsA("BasePart") then
+			return prompt.Parent.Position
+		end
+		local mainPart = targetInstance:FindFirstChild("Door")
+			or targetInstance:FindFirstChild("Hidden")
+			or targetInstance:FindFirstChildWhichIsA("BasePart", true)
+		if mainPart and mainPart:IsA("BasePart") then
+			return mainPart.Position
+		end
+		return targetInstance:GetPivot().Position
+	end
+	return nil
+end
+
 local function teleportTo(targetInstance)
-	if not targetInstance then return end
+	local pos = getSafeTargetPosition(targetInstance)
+	if not pos then return end
+
 	local _, _, rootPart = getCharacterParts()
-	local targetCFrame = targetInstance:IsA("Model") and targetInstance:GetPivot() or targetInstance.CFrame
-	
 	rootPart.AssemblyLinearVelocity = Vector3.zero
-	rootPart.CFrame = CFrame.new(targetCFrame.Position + Vector3.new(0, 2, 0))
+	rootPart.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
 end
 
 local function triggerPrompt(prompt)
@@ -40,19 +68,17 @@ local function getKeyTool()
 		local tool = character:FindFirstChildWhichIsA("Tool")
 		if tool then return tool end
 	end
-
 	if backpack then
 		local tool = backpack:FindFirstChildWhichIsA("Tool")
 		if tool then return tool end
 	end
-
 	return nil
 end
 
 while true do
 	local room = workspace.CurrentRooms:WaitForChild(tostring(count))
 	local door = room:WaitForChild("Door")
-	task.wait(0.25)
+	task.wait(0.3)
 
 	-- When Door 50 opens (spawning Room 52), jump straight to Room 51's door
 	if count == 50 then
@@ -79,12 +105,11 @@ while true do
 	if doorPrompt then
 		local keyModel = room:FindFirstChild("KeyObtain", true)
 
-		-- Search drawers if KeyObtain isn't visible yet
+		-- Search drawers if KeyObtain isn't out in the open (Reception has it on the desk)
 		if not keyModel then
 			for _, prompt in ipairs(room:GetDescendants()) do
 				if prompt:IsA("ProximityPrompt") and prompt.Enabled and not prompt:IsDescendantOf(door) then
-					local target = prompt:FindFirstAncestorWhichIsA("BasePart") or prompt:FindFirstAncestorOfClass("Model")
-					teleportTo(target)
+					teleportTo(prompt)
 					task.wait(0.1)
 					triggerPrompt(prompt)
 					task.wait(0.25)
@@ -95,11 +120,11 @@ while true do
 			end
 		end
 
-		-- Teleport to KeyObtain and wait until the Tool appears
+		-- Teleport straight to KeyObtain's prompt part, pick it up, and equip it
 		if keyModel then
-			teleportTo(keyModel)
-			task.wait(0.15)
 			local keyPrompt = keyModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+			teleportTo(keyPrompt or keyModel)
+			task.wait(0.15)
 			triggerPrompt(keyPrompt)
 
 			repeat
@@ -107,7 +132,6 @@ while true do
 			until getKeyTool() ~= nil
 		end
 
-		-- Equip the key tool
 		local keyTool = getKeyTool()
 		if keyTool then
 			local character, humanoid = getCharacterParts()
@@ -118,14 +142,13 @@ while true do
 		end
 	end
 
-	-- Teleport to the current door and open it
-	teleportTo(door)
+	-- Teleport to the door's prompt part (or physical Door mesh) and unlock it
+	teleportTo(doorPrompt or door)
 	task.wait(0.15)
 	if doorPrompt and doorPrompt:IsDescendantOf(door) then
 		triggerPrompt(doorPrompt)
 	end
 
-	-- Because DOORS pre-generates 2 rooms ahead, opening door `count` spawns `count + 2`!
 	count += 1
 	workspace.CurrentRooms:WaitForChild(tostring(count + 1))
 end
